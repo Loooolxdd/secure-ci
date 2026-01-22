@@ -1,0 +1,52 @@
+name: secure-ci
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build-scan-sign:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-actions@v3
+
+    - name: Login to GHCR
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Build image
+      run: |
+        docker build -t ghcr.io/${{ github.repository }}/demo-app:${{ github.sha}} .
+
+    - name: Trivy scan (fail on HIGH/CRITICAL)
+      uses: aquasecurity/trivy-action@master
+      with:
+        image-ref: ghcr.io/${{ github.repository }}/demo-app:${{ github.sha }}
+        severity: HIGH/CRITICAL
+        exit-code: 1
+
+    - name: Push image
+      run: |
+        docker push ghcr.io/${{ github.repository }}/demo-app:${{ github.sha }}
+
+    - name: Install cosign
+      uses: sigstore/cosign-installer@v3
+
+    - name: Sign image (keyless)
+      env:
+        COSIGN_EXPERIMENTAL: "true"
+      run: |
+        cosign sign ghrc.io/${{ github.repository }}/demo-app:${{ github.sha }}
